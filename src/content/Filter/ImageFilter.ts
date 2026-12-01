@@ -1,3 +1,4 @@
+import { DIAGNOSTIC_SWITCHES } from '../../utils/diagnosticSwitches'
 import { PredictionRequest } from '../../utils/messages'
 
 import { Filter } from './Filter'
@@ -96,24 +97,38 @@ export class ImageFilter extends Filter implements IImageFilter {
   }
 
   private getImageUrl (image: HTMLImageElement): string {
-    return image.src || image.getAttribute('data-src') || image.dataset.src || ''
+    if (image.currentSrc !== '') return image.currentSrc
+    if (image.src !== '') return image.src
+
+    const dataSrc = image.getAttribute('data-src')
+    if (dataSrc !== null && dataSrc !== '') return dataSrc
+
+    return image.dataset.src ?? ''
   }
 
   private getBackgroundImageUrl (element: HTMLElement): string {
     if (element instanceof HTMLImageElement) return this.getImageUrl(element)
 
-    const dataSrc = element.getAttribute('data-src') || element.dataset.src
-    if (dataSrc) return dataSrc
+    const attributeDataSrc = element.getAttribute('data-src')
+    const dataSrc = attributeDataSrc !== null && attributeDataSrc !== ''
+      ? attributeDataSrc
+      : element.dataset.src ?? ''
+    if (dataSrc !== '') return dataSrc
 
-    return this.extractBackgroundImageUrl(element.style.backgroundImage || window.getComputedStyle(element).backgroundImage)
+    const backgroundImage = element.style.backgroundImage !== ''
+      ? element.style.backgroundImage
+      : window.getComputedStyle(element).backgroundImage
+    return this.extractBackgroundImageUrl(backgroundImage)
   }
 
   private extractBackgroundImageUrl (backgroundImage: string): string {
     const match = backgroundImage.match(/url\((?:'|")?(.*?)(?:'|")?\)/)
-    return match ? match[1] : ''
+    return match !== null ? match[1] : ''
   }
 
   private applyInitialBlur (element: HTMLElement): void {
+    if (!DIAGNOSTIC_SWITCHES.cssInjectionAndHiding) return
+
     element.style.setProperty('filter', 'blur(25px)', 'important')
     element.style.visibility = 'visible'
 
@@ -130,11 +145,15 @@ export class ImageFilter extends Filter implements IImageFilter {
   }
 
   private applyBlur (element: HTMLElement, url: string): void {
-    element.style.setProperty('filter', 'blur(25px)', 'important')
+    if (DIAGNOSTIC_SWITCHES.cssInjectionAndHiding) {
+      element.style.setProperty('filter', 'blur(25px)', 'important')
+    }
     this.showElement(element, url)
   }
 
   private hideElement (element: HTMLElement): void {
+    if (!DIAGNOSTIC_SWITCHES.cssInjectionAndHiding) return
+
     if (element instanceof HTMLImageElement && element.parentNode?.nodeName === 'BODY') element.hidden = true
 
     element.style.visibility = 'hidden'
@@ -143,12 +162,15 @@ export class ImageFilter extends Filter implements IImageFilter {
   private showElement (element: HTMLElement, url: string): void {
     if (this.getBackgroundImageUrl(element) !== url) return
 
-    if (element instanceof HTMLImageElement && element.parentNode?.nodeName === 'BODY') element.hidden = false
-    if (element.dataset.nsfwFilterStatus !== STATUS_NSFW) {
-      element.style.setProperty('filter', 'none', 'important')
+    if (DIAGNOSTIC_SWITCHES.cssInjectionAndHiding) {
+      if (element instanceof HTMLImageElement && element.parentNode?.nodeName === 'BODY') element.hidden = false
+      if (element.dataset.nsfwFilterStatus !== STATUS_NSFW) {
+        element.style.setProperty('filter', 'none', 'important')
+      }
+
+      element.style.visibility = 'visible'
     }
 
     element.dataset.nsfwFilterStatus = STATUS_SFW
-    element.style.visibility = 'visible'
   }
 }
