@@ -115,7 +115,6 @@ export class ImageFilter extends Filter implements IImageFilter {
 
   private applyInitialBlur (element: HTMLElement): void {
     element.style.setProperty('filter', 'blur(25px)', 'important')
-    element.style.visibility = 'visible'
 
     if (element instanceof HTMLImageElement && element.parentNode?.nodeName === 'BODY') element.hidden = false
   }
@@ -149,6 +148,5 @@ export class ImageFilter extends Filter implements IImageFilter {
     }
 
     element.dataset.nsfwFilterStatus = STATUS_SFW
-    element.style.visibility = 'visible'
   }
 }
