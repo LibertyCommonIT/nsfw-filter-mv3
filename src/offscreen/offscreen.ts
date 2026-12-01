@@ -35,7 +35,7 @@ const store: IReduxedStorage = {
 }
 
 let attempts = 0
-let initializationInProgress = false
+let modelLoadFailed = false
 
 type PendingPredict = { url: string, requestId: string, tabIdUrl: { tabId: number, tabUrl: string } }
 
@@ -57,10 +57,12 @@ function reportPredictionFailure ({ url, requestId }: PendingPredict, error: str
 
 function dispatchPredict (url: string, requestId: string, tabIdUrl: { tabId: number, tabUrl: string }): void {
   if (queue === null) {
-    buffered.push({ url, requestId, tabIdUrl })
-    if (!initializationInProgress) {
-      init().catch(error => logger.error(error))
+    if (modelLoadFailed) {
+      reportPredictionFailure({ url, requestId, tabIdUrl }, 'Model failed to load')
+      return
     }
+
+    buffered.push({ url, requestId, tabIdUrl })
     return
   }
   queue.predict(url, tabIdUrl)
@@ -119,58 +121,51 @@ const patchGpuRequestAdapter = (): void => {
 }
 
 const init = async (): Promise<void> => {
-  if (initializationInProgress) return
-  initializationInProgress = true
-  attempts = 0
+  patchGpuRequestAdapter()
 
-  try {
-    patchGpuRequestAdapter()
+  // WebGPU doesn't use eval so it works within MV3 CSP; fall back to CPU if unavailable
+  await import('@tensorflow/tfjs-backend-webgpu').catch(() => {})
+  const gpuAvailable = await setBackend('webgpu').catch(() => false)
+  if (!gpuAvailable) await setBackend('cpu')
+  await ready()
 
-    // WebGPU doesn't use eval so it works within MV3 CSP; fall back to CPU if unavailable
-    await import('@tensorflow/tfjs-backend-webgpu').catch(() => {})
-    const gpuAvailable = await setBackend('webgpu').catch(() => false)
-    if (!gpuAvailable) await setBackend('cpu')
-    await ready()
+  const load = (): void => {
+    const { trainedModel, filterStrictness } = state.settings
+    const modelPath = chrome.runtime.getURL(trainedModel === 'InceptionV3' ? 'models/inceptionv3/' : 'models/')
+    const modelSize = trainedModel === 'InceptionV3' ? 299 : 224
 
-    const load = (): void => {
-      const { trainedModel, filterStrictness } = state.settings
-      const modelPath = chrome.runtime.getURL(trainedModel === 'InceptionV3' ? 'models/inceptionv3/' : 'models/')
-      const modelSize = trainedModel === 'InceptionV3' ? 299 : 224
+    loadModel(modelPath, { type: 'graph', size: modelSize })
+      .then(NSFWJSModel => {
+        model = new Model(NSFWJSModel, logger, { filterStrictness })
+        queue = new Queue(model, logger, store)
 
-      loadModel(modelPath, { type: 'graph', size: modelSize })
-        .then(NSFWJSModel => {
-          model = new Model(NSFWJSModel, logger, { filterStrictness })
-          queue = new Queue(model, logger, store)
-          initializationInProgress = false
-
-          // Flush any requests that arrived before the model was ready
-          for (const { url, requestId, tabIdUrl } of buffered) {
-            dispatchPredict(url, requestId, tabIdUrl)
+        // Flush any requests that arrived before the model was ready
+        for (const { url, requestId, tabIdUrl } of buffered) {
+          dispatchPredict(url, requestId, tabIdUrl)
+        }
+        buffered.length = 0
+      })
+      .catch(error => {
+        logger.error(error)
+        attempts++
+        if (attempts < 5) setTimeout(load, 200)
+        else {
+          modelLoadFailed = true
+          for (const pending of buffered.splice(0)) {
+            reportPredictionFailure(pending, `Model failed to load: ${error.message as string}`)
           }
-          buffered.length = 0
-        })
-        .catch(error => {
-          logger.error(error)
-          attempts++
-          if (attempts < 5) setTimeout(load, 200)
-          else {
-            initializationInProgress = false
-            for (const pending of buffered.splice(0)) {
-              reportPredictionFailure(pending, `Model failed to load: ${error.message as string}`)
-            }
-          }
-          logger.log(`Reload model, attempt: ${attempts}`)
-        })
-    }
-
-    load()
-  } catch (error) {
-    initializationInProgress = false
-    const message = error instanceof Error ? error.message : String(error)
-    for (const pending of buffered.splice(0)) {
-      reportPredictionFailure(pending, `Model initialization failed: ${message}`)
-    }
+        }
+        logger.log(`Reload model, attempt: ${attempts}`)
+      })
   }
+
+  load()
 }
 
-init().catch(error => logger.error(error))
+init().catch(error => {
+  modelLoadFailed = true
+  const message = error instanceof Error ? error.message : String(error)
+  for (const pending of buffered.splice(0)) {
+    reportPredictionFailure(pending, `Model initialization failed: ${message}`)
+  }
+})

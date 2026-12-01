@@ -15,14 +15,10 @@ export type IDOMWatcher = {
 export class DOMWatcher implements IDOMWatcher {
   private readonly observer: MutationObserver
   private readonly imageFilter: IImageFilter
-  private readonly observedImages: WeakSet<HTMLImageElement>
-  private readonly imageUrls: WeakMap<HTMLImageElement, string>
 
   constructor (imageFilter: IImageFilter) {
     this.imageFilter = imageFilter
     this.observer = new MutationObserver(this.callback.bind(this))
-    this.observedImages = new WeakSet()
-    this.imageUrls = new WeakMap()
   }
 
   public watch (): void {
@@ -45,7 +41,6 @@ export class DOMWatcher implements IDOMWatcher {
   private findAndCheckAllVisualElements (element: Element): void {
     const images = element.getElementsByTagName('img')
     for (let i = 0; i < images.length; i++) {
-      this.watchImageLoad(images[i])
       this.imageFilter.analyzeImage(images[i], false)
     }
 
@@ -55,21 +50,6 @@ export class DOMWatcher implements IDOMWatcher {
       if (current.nodeName === 'IMG') continue
       this.imageFilter.analyzeElement(current, false)
     }
-  }
-
-  private watchImageLoad (image: HTMLImageElement): void {
-    if (this.observedImages.has(image)) return
-
-    this.observedImages.add(image)
-    this.imageUrls.set(image, image.currentSrc !== '' ? image.currentSrc : image.src)
-    image.addEventListener('load', () => {
-      const currentUrl = image.currentSrc !== '' ? image.currentSrc : image.src
-      const previousUrl = this.imageUrls.get(image)
-      this.imageUrls.set(image, currentUrl)
-      if (currentUrl !== previousUrl || image.dataset.nsfwFilterStatus === 'processing') {
-        this.imageFilter.analyzeImage(image, true)
-      }
-    })
   }
 
   private checkAttributeMutation (mutation: MutationRecord): void {
