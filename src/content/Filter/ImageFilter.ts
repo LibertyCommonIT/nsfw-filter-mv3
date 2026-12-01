@@ -1,4 +1,3 @@
-import { DIAGNOSTIC_SWITCHES } from '../../utils/diagnosticSwitches'
 import { PredictionRequest } from '../../utils/messages'
 
 import { Filter } from './Filter'
@@ -72,28 +71,18 @@ export class ImageFilter extends Filter implements IImageFilter {
     if (element.dataset.nsfwFilterStatus !== STATUS_NSFW) return false
 
     const style = element.getAttribute('style') ?? ''
-    const isHideEffectOutdated = this.settings.filterEffect === FILTER_EFFECT_HIDE &&
-      (!style.includes('filter: blur(100px)') || !style.includes('opacity: 0'))
-    const isBlurEffectOutdated = this.settings.filterEffect === FILTER_EFFECT_BLUR && !style.includes('filter: blur(25px)')
+    const isVisibilityHiddenOutdated = this.settings.filterEffect === FILTER_EFFECT_HIDE && !style.includes('visibility: hidden')
+    const isBlurOutdated = this.settings.filterEffect === FILTER_EFFECT_BLUR && !style.includes('filter: blur')
 
-    return isHideEffectOutdated || isBlurEffectOutdated
+    return isVisibilityHiddenOutdated || isBlurOutdated
   }
 
   private _analyzeElement (element: HTMLElement, url: string): void {
     this.applyInitialBlur(element)
 
-    console.log(`[IMGFILTER] image enqueued: ${url}`)
-    console.log(`[IMGFILTER] classification started: ${url}`)
     const request = new PredictionRequest(url)
     this.requestToAnalyzeImage(request)
-      .then(({ result, message }) => {
-        if (message.includes('error: ')) {
-          console.log(`[IMGFILTER] classification errored (${message}): ${url}`)
-          this.showElement(element, url)
-          return
-        }
-
-        console.log(`[IMGFILTER] classification finished (${result ? 'NSFW' : 'SFW'}): ${url}`)
+      .then(({ result }) => {
         if (result) {
           element.dataset.nsfwFilterStatus = 'nsfw'
           this.applyFilter(element, url)
@@ -101,46 +90,34 @@ export class ImageFilter extends Filter implements IImageFilter {
         } else {
           this.showElement(element, url)
         }
-      }).catch((error: Error) => {
-        console.log(`[IMGFILTER] classification errored (${error.message}): ${url}`)
+      }).catch(() => {
         this.showElement(element, url)
       })
   }
 
   private getImageUrl (image: HTMLImageElement): string {
-    if (image.currentSrc !== '') return image.currentSrc
-    if (image.src !== '') return image.src
-
-    const dataSrc = image.getAttribute('data-src')
-    if (dataSrc !== null && dataSrc !== '') return dataSrc
-
-    return image.dataset.src ?? ''
+    return image.src || image.getAttribute('data-src') || image.dataset.src || ''
   }
 
   private getBackgroundImageUrl (element: HTMLElement): string {
     if (element instanceof HTMLImageElement) return this.getImageUrl(element)
 
-    const attributeDataSrc = element.getAttribute('data-src')
-    const dataSrc = attributeDataSrc !== null && attributeDataSrc !== ''
-      ? attributeDataSrc
-      : element.dataset.src ?? ''
-    if (dataSrc !== '') return dataSrc
+    const dataSrc = element.getAttribute('data-src') || element.dataset.src
+    if (dataSrc) return dataSrc
 
-    const backgroundImage = element.style.backgroundImage !== ''
-      ? element.style.backgroundImage
-      : window.getComputedStyle(element).backgroundImage
-    return this.extractBackgroundImageUrl(backgroundImage)
+    return this.extractBackgroundImageUrl(element.style.backgroundImage || window.getComputedStyle(element).backgroundImage)
   }
 
   private extractBackgroundImageUrl (backgroundImage: string): string {
     const match = backgroundImage.match(/url\((?:'|")?(.*?)(?:'|")?\)/)
-    return match !== null ? match[1] : ''
+    return match ? match[1] : ''
   }
 
   private applyInitialBlur (element: HTMLElement): void {
-    if (!DIAGNOSTIC_SWITCHES.cssInjectionAndHiding) return
-
     element.style.setProperty('filter', 'blur(25px)', 'important')
+    element.style.visibility = 'visible'
+
+    if (element instanceof HTMLImageElement && element.parentNode?.nodeName === 'BODY') element.hidden = false
   }
 
   private applyFilter (element: HTMLElement, url: string): void {
@@ -149,45 +126,29 @@ export class ImageFilter extends Filter implements IImageFilter {
       return
     }
 
-    this.hideElement(element, url)
+    this.hideElement(element)
   }
 
   private applyBlur (element: HTMLElement, url: string): void {
-    if (DIAGNOSTIC_SWITCHES.cssInjectionAndHiding) {
-      element.style.setProperty('filter', 'blur(25px)', 'important')
-    }
+    element.style.setProperty('filter', 'blur(25px)', 'important')
     this.showElement(element, url)
   }
 
-  private hideElement (element: HTMLElement, url: string): void {
-    if (!DIAGNOSTIC_SWITCHES.cssInjectionAndHiding) return
-    if (this.getBackgroundImageUrl(element) !== url) return
+  private hideElement (element: HTMLElement): void {
+    if (element instanceof HTMLImageElement && element.parentNode?.nodeName === 'BODY') element.hidden = true
 
-    element.style.setProperty('filter', 'blur(100px)', 'important')
-    if (element.dataset.nsfwFilterHidden === '1') {
-      element.style.setProperty('opacity', '0', 'important')
-    } else if (element.style.getPropertyValue('opacity') === '') {
-      element.style.setProperty('opacity', '0', 'important')
-      element.dataset.nsfwFilterHidden = '1'
-    }
-    console.log(`[IMGFILTER] image hidden: ${url}`)
+    element.style.visibility = 'hidden'
   }
 
   private showElement (element: HTMLElement, url: string): void {
     if (this.getBackgroundImageUrl(element) !== url) return
 
-    if (DIAGNOSTIC_SWITCHES.cssInjectionAndHiding) {
-      if (element.dataset.nsfwFilterStatus !== STATUS_NSFW) {
-        element.style.setProperty('filter', 'none', 'important')
-      }
-
-      if (element.dataset.nsfwFilterHidden === '1') {
-        element.style.removeProperty('opacity')
-        delete element.dataset.nsfwFilterHidden
-      }
-      console.log(`[IMGFILTER] image un-hidden: ${url}`)
+    if (element instanceof HTMLImageElement && element.parentNode?.nodeName === 'BODY') element.hidden = false
+    if (element.dataset.nsfwFilterStatus !== STATUS_NSFW) {
+      element.style.setProperty('filter', 'none', 'important')
     }
 
     element.dataset.nsfwFilterStatus = STATUS_SFW
+    element.style.visibility = 'visible'
   }
 }

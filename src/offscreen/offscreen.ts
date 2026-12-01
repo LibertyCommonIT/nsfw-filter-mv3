@@ -35,7 +35,6 @@ const store: IReduxedStorage = {
 }
 
 let attempts = 0
-let modelLoadFailed = false
 
 type PendingPredict = { url: string, requestId: string, tabIdUrl: { tabId: number, tabUrl: string } }
 
@@ -45,23 +44,8 @@ let model: Model | null = null
 let logger: ILogger = new Logger()
 const buffered: PendingPredict[] = []
 
-function reportPredictionFailure ({ url, requestId }: PendingPredict, error: string): void {
-  chrome.runtime.sendMessage({
-    type: 'PREDICTION_RESULT',
-    requestId,
-    result: false,
-    url,
-    error
-  }).catch(() => {})
-}
-
 function dispatchPredict (url: string, requestId: string, tabIdUrl: { tabId: number, tabUrl: string }): void {
   if (queue === null) {
-    if (modelLoadFailed) {
-      reportPredictionFailure({ url, requestId, tabIdUrl }, 'Model failed to load')
-      return
-    }
-
     buffered.push({ url, requestId, tabIdUrl })
     return
   }
@@ -149,12 +133,6 @@ const init = async (): Promise<void> => {
         logger.error(error)
         attempts++
         if (attempts < 5) setTimeout(load, 200)
-        else {
-          modelLoadFailed = true
-          for (const pending of buffered.splice(0)) {
-            reportPredictionFailure(pending, `Model failed to load: ${error.message as string}`)
-          }
-        }
         logger.log(`Reload model, attempt: ${attempts}`)
       })
   }
@@ -162,10 +140,4 @@ const init = async (): Promise<void> => {
   load()
 }
 
-init().catch(error => {
-  modelLoadFailed = true
-  const message = error instanceof Error ? error.message : String(error)
-  for (const pending of buffered.splice(0)) {
-    reportPredictionFailure(pending, `Model initialization failed: ${message}`)
-  }
-})
+init()

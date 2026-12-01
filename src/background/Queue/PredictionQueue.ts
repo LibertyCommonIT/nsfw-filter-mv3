@@ -63,6 +63,8 @@ export class PredictionQueue extends QueueBase {
   private onFailure ({ url, error }: OnFailureParam): void {
     if (!this._checkUrlStatus(url)) return
 
+    this.cache.set(url, false)
+
     for (const [{ reject }] of this.requestMap.get(url) as requestQueueValue) {
       reject(error)
     }

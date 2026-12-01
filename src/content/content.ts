@@ -2,7 +2,6 @@ import { createStore } from 'redux'
 
 import { createChromeStore } from '../popup/redux/chrome-storage'
 import { rootReducer } from '../popup/redux/reducers'
-import { DIAGNOSTIC_SWITCHES } from '../utils/diagnosticSwitches'
 
 import { DOMWatcher } from './DOMWatcher/DOMWatcher'
 import { ImageFilter } from './Filter/ImageFilter'
@@ -12,10 +11,10 @@ const init = (): void => {
   const STYLE_ID = 'nsfw-filter-initial-style'
   let style: HTMLStyleElement | null = document.getElementById(STYLE_ID) as HTMLStyleElement | null
 
-  if (DIAGNOSTIC_SWITCHES.cssInjectionAndHiding && !style) {
+  if (!style) {
     style = document.createElement('style')
     style.id = STYLE_ID
-    style.innerHTML = 'img, [data-src], [style*="background-image"] { filter: blur(25px) !important }'
+    style.innerHTML = 'img, [data-src], [style*="background-image"] { filter: blur(25px) !important; visibility: visible !important }'
 
     if (document.documentElement) {
       document.documentElement.appendChild(style)
