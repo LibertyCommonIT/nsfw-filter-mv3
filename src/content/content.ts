@@ -15,7 +15,7 @@ const init = (): void => {
   if (DIAGNOSTIC_SWITCHES.cssInjectionAndHiding && !style) {
     style = document.createElement('style')
     style.id = STYLE_ID
-    style.innerHTML = 'img, [data-src], [style*="background-image"] { filter: blur(25px) !important; visibility: visible !important }'
+    style.innerHTML = 'img, [data-src], [style*="background-image"] { filter: blur(25px) !important }'
 
     if (document.documentElement) {
       document.documentElement.appendChild(style)

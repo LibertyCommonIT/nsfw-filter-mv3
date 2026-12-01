@@ -1,6 +1,6 @@
 export const DIAGNOSTIC_SWITCHES = {
   queueImageLoading: true,
   mutationObserverImageScanning: true,
-  cssInjectionAndHiding: false,
+  cssInjectionAndHiding: true,
   modelCall: true
 }
